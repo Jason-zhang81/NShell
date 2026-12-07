@@ -84,10 +84,11 @@ func main() {
 
 	// Always publish the live URL so the user (or a script) can find the
 	// running instance. A windowsgui build has no console to print it to.
-	urlFile := filepath.Join(dataDir, "server-url.txt")
-	if werr := os.WriteFile(urlFile, []byte(url+"\n"), 0o600); werr != nil {
+	// The file is DPAPI-sealed because the URL carries the auth token.
+	if werr := app.WriteServerURL(dataDir, url); werr != nil {
 		log.Printf("写入 URL 文件失败: %v", werr)
 	}
+	urlFile := filepath.Join(dataDir, "server-url.txt")
 
 	if *headless || *noOpen {
 		log.Printf("服务已启动，界面未打开。地址见 %s", urlFile)

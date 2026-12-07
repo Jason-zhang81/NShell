@@ -255,8 +255,15 @@ func (a *App) registerWS(mux *http.ServeMux) {
 		tab.zmodemBusy = true
 		defer func() { tab.zmodemBusy = false }()
 
-		// Verify all paths exist before touching the terminal.
+		// Verify all paths exist before touching the terminal. Paths are also
+		// confined to the same roots the file picker may browse, so a stolen
+		// token cannot exfiltrate arbitrary files (e.g. C:\Windows\...) over
+		// ZMODEM.
 		for _, p := range body.Paths {
+			if _, err := resolveBrowsePath(p, a.DataDir); err != nil {
+				fail(w, 403, "不允许的文件路径 %s: %v", p, err)
+				return
+			}
 			if st, err := os.Stat(p); err != nil || st.IsDir() {
 				fail(w, 400, "文件不存在或不是普通文件: %s", p)
 				return
@@ -290,8 +297,12 @@ func (a *App) registerWS(mux *http.ServeMux) {
 			return
 		}
 
-		paths, cleanup, err := a.saveUploaded(r)
+		paths, cleanup, err := a.saveUploaded(w, r)
 		if err != nil {
+			if errors.Is(err, errUploadTooLarge) {
+				fail(w, 413, "%v", err)
+				return
+			}
 			fail(w, 400, "%v", err)
 			return
 		}

@@ -136,7 +136,7 @@
         </select>
       </label>
       <label id="lbl-password">密码 <input id="f-password" type="password" placeholder="留空则连接时询问"></label>
-      <label class="chk" id="lbl-forget-pw" style="display:none"><input id="f-forget-pw" type="checkbox"> 清除已保存的密码</label>
+      <label class="chk hidden" id="lbl-forget-pw"><input id="f-forget-pw" type="checkbox"> 清除已保存的密码</label>
       <label id="lbl-key">私钥文件
         <div class="row">
           <input id="f-keypath" type="text" placeholder="~/.ssh/id_rsa">
@@ -144,7 +144,7 @@
         </div>
       </label>
       <label id="lbl-passphrase">私钥口令 <input id="f-passphrase" type="password" placeholder="仅加密私钥需要"></label>
-      <label class="chk" id="lbl-forget-pp" style="display:none"><input id="f-forget-pp" type="checkbox"> 清除已保存的私钥口令</label>
+      <label class="chk hidden" id="lbl-forget-pp"><input id="f-forget-pp" type="checkbox"> 清除已保存的私钥口令</label>
       <p class="hint">密码与口令使用 Windows DPAPI 加密，仅当前 Windows 账户可解密。</p>
     </div>
 

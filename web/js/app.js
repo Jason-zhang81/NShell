@@ -1056,10 +1056,10 @@ function openSessionEditor(session) {
   const hasPw = !!s.hasPassword;
   $('#f-password').placeholder = hasPw ? '已保存（留空保持不变）' : '留空则连接时询问';
   $('#f-forget-pw').checked = false;
-  $('#lbl-forget-pw').style.display = hasPw ? '' : 'none';
+  $('#lbl-forget-pw').classList.toggle('hidden', !hasPw);
   $('#f-passphrase').value = '';
   $('#f-forget-pp').checked = false;
-  $('#lbl-forget-pp').style.display = s.hasPassphrase ? '' : 'none';
+  $('#lbl-forget-pp').classList.toggle('hidden', !s.hasPassphrase);
   $('#f-keypath').value = s.keyPath || '';
   $('#f-termtype').value = s.terminalType || 'xterm-256color';
   $('#f-keepalive').value = s.keepAliveSec ?? 30;
@@ -1095,8 +1095,8 @@ function syncAuthFields() {
   $('#lbl-key').classList.toggle('hidden', t !== 'key');
   $('#lbl-passphrase').classList.toggle('hidden', t !== 'key');
   // The "clear saved secret" rows only make sense for the matching auth type.
-  if (t !== 'password') $('#lbl-forget-pw').style.display = 'none';
-  if (t !== 'key') $('#lbl-forget-pp').style.display = 'none';
+  if (t !== 'password') $('#lbl-forget-pw').classList.add('hidden');
+  if (t !== 'key') $('#lbl-forget-pp').classList.add('hidden');
 }
 
 function syncProtocolFields() {

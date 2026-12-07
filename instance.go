@@ -2,24 +2,21 @@ package main
 
 import (
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
+
+	"nshell/internal/app"
 )
 
 // runningInstanceURL returns the URL of a healthy NShell already using this
 // data directory, or "" when none is running.
 //
-// The check reads data/server-url.txt and probes /api/meta with the stored
-// token. Returning the existing URL lets a second launch focus the running
-// instance instead of starting another server on a different port.
+// The check reads data/server-url.txt (DPAPI-sealed, transparently opened by
+// app.ReadServerURL) and probes /api/meta with the stored token. Returning the
+// existing URL lets a second launch focus the running instance instead of
+// starting another server on a different port.
 func runningInstanceURL(dataDir string) string {
-	raw, err := os.ReadFile(filepath.Join(dataDir, "server-url.txt"))
-	if err != nil {
-		return ""
-	}
-	url := strings.TrimSpace(string(raw))
+	url := app.ReadServerURL(dataDir)
 	if url == "" {
 		return ""
 	}

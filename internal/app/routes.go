@@ -487,10 +487,10 @@ func (a *App) registerRoutes(mux *http.ServeMux, webFS http.FileSystem) {
 
 	// ---- browse local filesystem for key picking ----
 	mux.HandleFunc("/api/fs/list", func(w http.ResponseWriter, r *http.Request) {
-		dir := r.URL.Query().Get("dir")
-		if dir == "" {
-			home, _ := os.UserHomeDir()
-			dir = home
+		dir, err := resolveBrowsePath(r.URL.Query().Get("dir"), a.DataDir)
+		if err != nil {
+			fail(w, 403, "%v", err)
+			return
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {

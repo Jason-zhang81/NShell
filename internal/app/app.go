@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -144,7 +145,7 @@ func (a *App) StartServer(webFS fs.FS, preferredPort int) error {
 	a.registerRoutes(mux, http.FS(webFS))
 
 	srv := &http.Server{
-		Handler:           noCache(a.authMiddleware(mux)),
+		Handler:           securityHeaders(noCache(a.authMiddleware(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -160,6 +161,15 @@ func (a *App) URL() string {
 	return "http://" + a.Addr + "/?token=" + a.Token
 }
 
+// tokenEqual compares the supplied token with the real one in constant time so
+// that response timing cannot be used to recover it byte by byte.
+func tokenEqual(supplied, real string) bool {
+	if supplied == "" || real == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(supplied), []byte(real)) == 1
+}
+
 // authMiddleware requires the token on API and WebSocket routes. Static
 // assets are served without a token because the page load itself cannot set
 // headers; the token gates every state-changing endpoint instead.
@@ -171,7 +181,7 @@ func (a *App) authMiddleware(next http.Handler) http.Handler {
 			if tok == "" {
 				tok = r.Header.Get("X-Token")
 			}
-			if tok != a.Token {
+			if !tokenEqual(tok, a.Token) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -184,6 +194,34 @@ func (a *App) authMiddleware(next http.Handler) http.Handler {
 				}
 			}
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// securityHeaders applies a restrictive policy to every response.
+//
+// Everything the page needs is served from this origin, so the policy can be
+// tight: no remote scripts, no inline scripts, no framing. 'unsafe-inline' is
+// allowed for styles only because xterm.js and the settings panel set element
+// styles at runtime; script-src stays strict.
+func securityHeaders(next http.Handler) http.Handler {
+	const csp = "default-src 'self'; " +
+		"script-src 'self'; " +
+		"style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data:; " +
+		"font-src 'self' data:; " +
+		"connect-src 'self' ws://127.0.0.1:* ws://localhost:*; " +
+		"object-src 'none'; " +
+		"base-uri 'none'; " +
+		"form-action 'none'; " +
+		"frame-ancestors 'none'"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		next.ServeHTTP(w, r)
 	})
 }

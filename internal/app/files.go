@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -103,12 +104,33 @@ func walkDepth(root string, depth int, fn func(string, os.FileInfo)) {
 	}
 }
 
+// Upload limits. A single request may carry at most maxUploadFiles files and
+// maxUploadBytes in total; the disk must also keep a safety margin of free
+// space so a huge upload cannot fill the volume.
+const (
+	maxUploadFiles = 64
+	maxUploadBytes = 2 << 30 // 2 GiB
+	// diskReserveBytes is the free space we refuse to consume.
+	diskReserveBytes = 512 << 20 // 512 MiB
+)
+
+// errUploadTooLarge is returned when a request exceeds the limits above.
+var errUploadTooLarge = errors.New("上传超过大小限制")
+
 // saveUploaded copies a multipart upload into the session staging directory
 // and returns the absolute paths. Browsers cannot reveal a dragged file's
 // real path, so the only reliable route is to transfer its bytes and stage a
 // temporary copy for ZMODEM to send.
-func (a *App) saveUploaded(r *http.Request) ([]string, func(), error) {
-	if err := r.ParseMultipartForm(64 << 20); err != nil { // 64 MiB in memory, rest on disk
+func (a *App) saveUploaded(w http.ResponseWriter, r *http.Request) ([]string, func(), error) {
+	// Cap what we accept before parsing: the multipart reader keeps this much
+	// in memory and spills the rest to a temp file, so an unbounded body could
+	// exhaust the disk during parsing alone.
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+maxMultipartOverhead)
+	if err := r.ParseMultipartForm(8 << 20); err != nil { // 8 MiB in memory, rest on disk
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return nil, nil, errUploadTooLarge
+		}
 		return nil, nil, fmt.Errorf("解析上传失败: %w", err)
 	}
 	dir := filepath.Join(a.DataDir, "uploads")
@@ -127,7 +149,19 @@ func (a *App) saveUploaded(r *http.Request) ([]string, func(), error) {
 	if len(files) == 0 {
 		return nil, cleanup, errors.New("没有收到文件")
 	}
+	if len(files) > maxUploadFiles {
+		return nil, cleanup, fmt.Errorf("%w：一次最多 %d 个文件", errUploadTooLarge, maxUploadFiles)
+	}
+
+	if err := ensureDiskSpace(dir, maxUploadBytesTotal(files)+diskReserveBytes); err != nil {
+		return nil, cleanup, err
+	}
+
 	for _, fh := range files {
+		if fh.Size > maxUploadBytes {
+			cleanup()
+			return nil, cleanup, fmt.Errorf("%w：单个文件最大 %d GiB", errUploadTooLarge, maxUploadBytes>>30)
+		}
 		src, err := fh.Open()
 		if err != nil {
 			cleanup()
@@ -147,7 +181,8 @@ func (a *App) saveUploaded(r *http.Request) ([]string, func(), error) {
 			cleanup()
 			return nil, cleanup, err
 		}
-		_, cpErr := io.Copy(dst, src)
+		// Limit the copy as well: multipart headers can lie about Size.
+		n, cpErr := io.Copy(dst, io.LimitReader(src, maxUploadBytes+1))
 		src.Close()
 		if cerr := dst.Close(); cerr != nil && cpErr == nil {
 			cpErr = cerr
@@ -156,9 +191,41 @@ func (a *App) saveUploaded(r *http.Request) ([]string, func(), error) {
 			cleanup()
 			return nil, cleanup, fmt.Errorf("写入 %s 失败: %w", name, cpErr)
 		}
+		if n > maxUploadBytes {
+			cleanup()
+			return nil, cleanup, fmt.Errorf("%w：单个文件最大 %d GiB", errUploadTooLarge, maxUploadBytes>>30)
+		}
 		paths = append(paths, dstPath)
 	}
 	return paths, cleanup, nil
+}
+
+// maxMultipartOverhead is the slack allowed on top of the payload for MIME
+// boundaries and part headers.
+const maxMultipartOverhead = 1 << 20
+
+// maxUploadBytesTotal sums the declared sizes of the parts.
+func maxUploadBytesTotal(files []*multipart.FileHeader) int64 {
+	var total int64
+	for _, fh := range files {
+		total += fh.Size
+	}
+	return total
+}
+
+// ensureDiskSpace fails when the volume holding dir has less than need free.
+// It is a best-effort guard: the check races with other writers, but it stops
+// the obvious "drag a 500 GB file onto the window" case.
+func ensureDiskSpace(dir string, need int64) error {
+	free, err := freeDiskSpace(dir)
+	if err != nil {
+		return nil // platform without the helper: skip the check
+	}
+	if free < uint64(need) {
+		return fmt.Errorf("%w：磁盘剩余空间不足（需要 %d MiB，可用 %d MiB）",
+			errUploadTooLarge, need>>20, free>>20)
+	}
+	return nil
 }
 
 // registerFileResolveRoutes installs the drag-and-drop helpers.
