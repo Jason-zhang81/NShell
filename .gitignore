@@ -1,0 +1,29 @@
+# build artifacts
+dist/
+*.exe
+*.test
+
+# portable toolchain (run setup-go.bat instead)
+tools/
+
+# runtime data
+data/
+tmp/
+
+# local test harness and one-off probe scripts. These contain real internal
+# hostnames, session backups and scratch credentials — never commit them.
+.probe/
+*.log
+
+# generated icon resources
+rsrc_windows_amd64.syso
+assets/app.ico
+web/favicon.ico
+web/icon-*.png
+
+# OS/editor noise
+Thumbs.db
+Desktop.ini
+.DS_Store
+.idea/
+.vscode/

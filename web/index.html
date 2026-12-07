@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NShell</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#0b0e15">
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app">
+  <!-- ============ sidebar ============ -->
+  <aside id="sidebar">
+    <div class="side-head">
+      <div class="brand"><img src="/icon-32.png" alt="" class="brand-icon">NShell</div>
+      <div class="side-actions">
+        <button id="btn-import" title="导入 Xshell 会话">导入</button>
+        <button id="btn-new" title="新建会话">新建</button>
+      </div>
+    </div>
+    <div class="search-wrap">
+      <input id="search" type="search" placeholder="搜索会话 (Ctrl+K)" autocomplete="off">
+    </div>
+    <div id="tree" class="tree"></div>
+    <div class="side-foot">
+      <button id="btn-quick-connect" class="linkbtn">快速连接</button>
+      <button id="btn-local" class="linkbtn">本地终端</button>
+      <button id="btn-settings" class="linkbtn">设置</button>
+      <button id="btn-keys" class="linkbtn">密钥</button>
+      <span id="side-version" class="side-ver">v1.0</span>
+    </div>
+  </aside>
+
+  <!-- ============ main ============ -->
+  <main id="main">
+    <div id="tabbar">
+      <div id="tabs"></div>
+      <div class="tabbar-right">
+        <button id="btn-upload" title="上传文件到远端当前目录 (ZMODEM/rz)">上传</button>
+        <button id="btn-split-v" title="垂直分屏">◫</button>
+        <button id="btn-split-h" title="水平分屏">⬒</button>
+        <button id="btn-broadcast" title="多会话广播">广播</button>
+        <button id="btn-search-term" title="搜索终端 (Ctrl+F)">搜索</button>
+      </div>
+    </div>
+
+    <div id="panes"></div>
+
+    <!-- Quick command bar: only the command buttons (input removed by request). -->
+    <div id="quickbar">
+      <span class="qb-label">快速命令</span>
+      <div id="quickcmds"></div>
+      <button id="btn-add-quick" title="添加快速命令">＋</button>
+    </div>
+
+    <div id="search-panel" class="hidden">
+  <div class="sp-head">
+    <span>查找</span>
+    <span id="search-count" class="sp-count"></span>
+    <button id="search-close" class="sp-x" title="关闭 (Esc)">×</button>
+  </div>
+  <div class="sp-body">
+    <label class="sp-label">查找内容(N)</label>
+    <input id="search-input" type="text" placeholder="输入要查找的文本" autocomplete="off" spellcheck="false">
+    <div class="sp-options">
+      <div class="sp-col">
+        <div class="sp-group-title">方向</div>
+        <label class="sp-radio"><input type="radio" name="sp-dir" id="search-dir-up" value="up"> 向上(U)</label>
+        <label class="sp-radio"><input type="radio" name="sp-dir" id="search-dir-down" value="down" checked> 向下(D)</label>
+      </div>
+      <div class="sp-col">
+        <div class="sp-group-title">选项</div>
+        <label class="sp-chk"><input id="search-case" type="checkbox"> 区分大小写(C)</label>
+        <label class="sp-chk"><input id="search-regex" type="checkbox"> 正则表达式(R)</label>
+      </div>
+    </div>
+  </div>
+  <div class="sp-foot">
+    <button id="search-find" class="primary">查找下一个(F)</button>
+    <button id="search-close2">取消</button>
+  </div>
+</div>
+
+    <div id="statusbar">
+      <span id="status-left">就绪</span>
+      <span id="status-conn" title=""></span>
+      <span id="status-size"></span>
+      <span id="status-version" class="ver-chip" title="">v1.0</span>
+    </div>
+  </main>
+</div>
+
+<!-- ============ dialogs ============ -->
+<div id="dialog-backdrop" class="hidden"></div>
+
+<!-- session editor -->
+<div id="dlg-session" class="dialog hidden">
+  <h3 id="dlg-session-title">新建会话</h3>
+  <div class="tabs-mini">
+    <button data-tab="conn" class="active">连接</button>
+    <button data-tab="auth">认证</button>
+    <button data-tab="term">终端</button>
+    <button data-tab="fwd">端口转发</button>
+    <button data-tab="serial">串口</button>
+  </div>
+  <div class="dlg-body">
+    <div class="pane" data-pane="conn">
+      <label>名称 <input id="f-name" type="text" placeholder="生产-Web-01"></label>
+      <label>分组 <input id="f-group" type="text" list="group-list" placeholder="生产/上海"></label>
+      <datalist id="group-list"></datalist>
+      <label>协议
+        <select id="f-protocol">
+          <option value="ssh">SSH</option>
+          <option value="telnet">Telnet</option>
+          <option value="serial">串口</option>
+        </select>
+      </label>
+      <div class="row">
+        <label class="grow">主机 <input id="f-host" type="text" placeholder="192.168.1.10"></label>
+        <label class="narrow">端口 <input id="f-port" type="number" min="1" max="65535" value="22"></label>
+      </div>
+      <label>用户名 <input id="f-user" type="text" placeholder="root"></label>
+      <label>备注 <textarea id="f-desc" rows="2"></textarea></label>
+    </div>
+
+    <div class="pane hidden" data-pane="auth">
+      <label>认证方式
+        <select id="f-authtype">
+          <option value="password">密码</option>
+          <option value="key">公钥</option>
+          <option value="agent">SSH Agent</option>
+        </select>
+      </label>
+      <label id="lbl-password">密码 <input id="f-password" type="password" placeholder="留空则连接时询问"></label>
+      <label class="chk" id="lbl-forget-pw" style="display:none"><input id="f-forget-pw" type="checkbox"> 清除已保存的密码</label>
+      <label id="lbl-key">私钥文件
+        <div class="row">
+          <input id="f-keypath" type="text" placeholder="~/.ssh/id_rsa">
+          <button id="btn-pick-key">浏览…</button>
+        </div>
+      </label>
+      <label id="lbl-passphrase">私钥口令 <input id="f-passphrase" type="password" placeholder="仅加密私钥需要"></label>
+      <label class="chk" id="lbl-forget-pp" style="display:none"><input id="f-forget-pp" type="checkbox"> 清除已保存的私钥口令</label>
+      <p class="hint">密码与口令使用 Windows DPAPI 加密，仅当前 Windows 账户可解密。</p>
+    </div>
+
+    <div class="pane hidden" data-pane="term">
+      <label>终端类型
+        <select id="f-termtype">
+          <option>xterm-256color</option>
+          <option>xterm</option>
+          <option>vt100</option>
+          <option>linux</option>
+        </select>
+      </label>
+      <label>保活间隔（秒，0 关闭）
+        <input id="f-keepalive" type="number" min="0" max="600" value="30">
+      </label>
+    </div>
+
+    <div class="pane hidden" data-pane="fwd">
+      <div id="fwd-list"></div>
+      <button id="btn-add-fwd">＋ 添加转发规则</button>
+      <p class="hint">本地：本机端口转发到远端目标。远程：远端端口转发回本机。动态：本机启动 SOCKS5 代理。</p>
+    </div>
+
+    <div class="pane hidden" data-pane="serial">
+      <div class="row">
+        <label class="grow">串口 <select id="f-com"></select></label>
+        <label class="narrow">波特率
+          <select id="f-baud">
+            <option>9600</option><option>19200</option><option>38400</option>
+            <option>57600</option><option>115200</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>数据位 <select id="f-databits"><option>8</option><option>7</option><option>6</option><option>5</option></select></label>
+        <label>校验 <select id="f-parity">
+          <option value="none">无</option><option value="odd">奇</option>
+          <option value="even">偶</option><option value="mark">Mark</option><option value="space">Space</option>
+        </select></label>
+        <label>停止位 <select id="f-stopbits"><option>1</option><option>1.5</option><option>2</option></select></label>
+      </div>
+      <label>流控 <select id="f-flow">
+        <option value="none">无</option><option value="rtscts">RTS/CTS</option><option value="xonxoff">XON/XOFF</option>
+      </select></label>
+    </div>
+  </div>
+  <div class="dlg-foot">
+    <button id="btn-session-cancel">取消</button>
+    <button id="btn-session-save" class="primary">保存</button>
+  </div>
+</div>
+
+<!-- import wizard -->
+<div id="dlg-import" class="dialog hidden wide">
+  <h3>导入 Xshell 会话</h3>
+  <div class="dlg-body">
+    <div class="row">
+      <label class="grow">会话目录 <input id="imp-dir" type="text"></label>
+      <button id="btn-imp-scan">扫描</button>
+    </div>
+    <div id="imp-dirs" class="chips"></div>
+    <div class="imp-summary" id="imp-summary">选择目录后点击“扫描”。</div>
+    <div id="imp-list" class="imp-list"></div>
+    <p class="hint">密码为 Xshell 私有加密，无法迁移；导入后首次连接时会提示重新输入。</p>
+  </div>
+  <div class="dlg-foot">
+    <button id="btn-imp-cancel">取消</button>
+    <button id="btn-imp-do" class="primary">导入选中</button>
+  </div>
+</div>
+
+<!-- quick connect -->
+<div id="dlg-quick" class="dialog hidden">
+  <h3>快速连接</h3>
+  <div class="dlg-body">
+    <label>主机 <input id="qc-host" type="text" placeholder="user@host:port"></label>
+    <p class="hint">支持 user@host:port 形式，也可只填主机名。</p>
+  </div>
+  <div class="dlg-foot">
+    <button id="btn-qc-cancel">取消</button>
+    <button id="btn-qc-go" class="primary">连接</button>
+  </div>
+</div>
+
+<!-- settings -->
+<div id="dlg-settings" class="dialog hidden wide">
+  <h3>设置</h3>
+  <div class="dlg-body">
+    <div class="settings-grid">
+      <label>字体 <input id="s-font" type="text" placeholder="Consolas"></label>
+      <label>字号 <input id="s-size" type="number" min="9" max="32"></label>
+      <label>回滚行数 <input id="s-scroll" type="number" min="500" max="200000" step="500"></label>
+      <label>配色 <select id="s-scheme">
+        <option value="xterm">XTerm</option>
+        <option value="solarized">Solarized Dark</option>
+        <option value="monokai">Monokai</option>
+        <option value="dracula">Dracula</option>
+      </select></label>
+      <label class="chk"><input id="s-copyselect" type="checkbox"> 选中即复制</label>
+      <label class="chk"><input id="s-rightpaste" type="checkbox"> 右键粘贴</label>
+      <label class="chk"><input id="s-blink" type="checkbox"> 光标闪烁</label>
+      <label class="chk"><input id="s-logauto" type="checkbox"> 自动记录会话日志</label>
+      <label class="chk"><input id="s-logts" type="checkbox"> 日志加时间戳</label>
+      <label class="chk" title="登录成功后把输入的密码加密存回会话，下次直接连"><input id="s-remember" type="checkbox"> 记住登录密码（下次免输入）</label>
+      <label class="wide">日志目录 <input id="s-logdir" type="text" placeholder="留空使用 data/logs"></label>
+    </div>
+    <h4>关键字高亮</h4>
+    <div id="hl-list"></div>
+    <button id="btn-add-hl">＋ 添加规则</button>
+    <h4>快速命令</h4>
+    <div id="qc-list"></div>
+    <button id="btn-add-qc">＋ 添加命令</button>
+  </div>
+  <div class="dlg-foot">
+    <button id="btn-set-cancel">取消</button>
+    <button id="btn-set-save" class="primary">保存</button>
+  </div>
+</div>
+
+<!-- keys manager -->
+<div id="dlg-keys" class="dialog hidden wide">
+  <h3>密钥管理</h3>
+  <div class="dlg-body">
+    <div class="row">
+      <label class="grow">密钥目录 <input id="k-dir" type="text"></label>
+      <button id="btn-k-refresh">刷新</button>
+    </div>
+    <div id="k-list" class="imp-list"></div>
+    <h4>生成新密钥</h4>
+    <div class="row">
+      <label>文件名 <input id="k-name" type="text" value="id_nshell"></label>
+      <label>类型 <select id="k-type"><option value="ed25519">Ed25519</option><option value="rsa">RSA 3072</option></select></label>
+      <label>口令 <input id="k-pass" type="password" placeholder="可留空"></label>
+      <button id="btn-k-gen" class="primary">生成</button>
+    </div>
+    <h4>已知主机 (known_hosts)</h4>
+    <div id="kh-list" class="imp-list"></div>
+  </div>
+  <div class="dlg-foot">
+    <button id="btn-keys-close">关闭</button>
+  </div>
+</div>
+
+<!-- prompt dialog (password / host key) -->
+<div id="dlg-prompt" class="dialog hidden">
+  <h3 id="prompt-title">需要输入</h3>
+  <div class="dlg-body" id="prompt-body"></div>
+  <div class="dlg-foot" id="prompt-foot"></div>
+</div>
+
+<!-- file picker -->
+<div id="dlg-file" class="dialog hidden wide">
+  <h3>选择文件</h3>
+  <div class="dlg-body">
+    <div class="row">
+      <input id="fp-dir" type="text" class="grow">
+      <button id="btn-fp-up">上一级</button>
+    </div>
+    <div id="fp-list" class="imp-list"></div>
+  </div>
+  <div class="dlg-foot">
+    <button id="btn-fp-cancel">取消</button>
+    <button id="btn-fp-ok" class="primary">选择此文件</button>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<script src="/vendor/addon-search.js"></script>
+<script src="/vendor/addon-webgl.js"></script>
+<script src="/vendor/addon-web-links.js"></script>
+<script src="/vendor/addon-unicode11.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>
