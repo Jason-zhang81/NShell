@@ -28,7 +28,8 @@ html, body {
 
 /* ---------------- sidebar ---------------- */
 #sidebar {
-  width: var(--sidebar-w); flex: 0 0 var(--sidebar-w);
+  width: var(--sidebar-now, var(--sidebar-w));
+  flex: 0 0 var(--sidebar-now, var(--sidebar-w));
   background: var(--bg-alt); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0;
   overflow: hidden;
@@ -36,22 +37,24 @@ html, body {
      width stick at its old value after collapsing. */
   transition: width .16s ease;
 }
+/* While dragging, follow the pointer with no easing. */
+body.resizing-sidebar #sidebar { transition: none; }
 /* Collapsed: the column collapses to zero width, so the terminal gets the
    whole window. The expand handle floats over the main area. */
 #app.sidebar-collapsed #sidebar {
   width: 0 !important; flex-basis: 0 !important; min-width: 0 !important;
-  border-right-color: transparent;
+  border-right-color: transparent; transition: none;
 }
 #app.sidebar-collapsed #sidebar > * { visibility: hidden; }
 /* The terminal must be measured after the width settles, so the JS refits
    twice; this transition is what makes the collapse animated at all. */
 
-/* Sidebar collapse handle: a small tab pinned to the sidebar's right edge,
-   sitting just below the header. --handle-left is the single source of truth
-   for its horizontal position; collapsing moves it to the window edge. */
+/* Sidebar collapse handle: a small tab pinned to the vertical middle of the
+   sidebar's right edge. --sidebar-now tracks the live width (dragging updates
+   it), so the handle always sits exactly on the border. */
 #btn-sidebar-toggle {
-  position: fixed; top: 52px; z-index: 60;
-  left: var(--handle-left, calc(var(--sidebar-w) - 11px));
+  position: fixed; top: 50%; transform: translateY(-50%); z-index: 62;
+  left: calc(var(--sidebar-now, var(--sidebar-w)) - 11px);
   width: 22px; height: 42px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: #3a414f; color: #e6ecf5;
@@ -63,12 +66,23 @@ html, body {
 #btn-sidebar-toggle:hover {
   background: var(--accent); color: #fff; border-color: var(--accent);
 }
-/* Collapsed: the handle docks to the window edge and points the other way.
-   !important settles the cascade against the base rule above. */
+/* Collapsed: the handle docks to the window edge and points the other way. */
 #app.sidebar-collapsed #btn-sidebar-toggle {
   left: 0 !important;
   border-radius: 0 6px 6px 0;
 }
+
+/* Drag strip on the sidebar's right border. Invisible until hovered, so it
+   does not compete visually with the collapse handle sitting below it. */
+#sidebar-resizer {
+  position: fixed; top: 0; bottom: 0; z-index: 61;
+  left: calc(var(--sidebar-now, var(--sidebar-w)) - 3px);
+  width: 6px; cursor: col-resize; background: transparent;
+}
+#sidebar-resizer:hover, #sidebar-resizer.dragging { background: rgba(74,158,255,.45); }
+#app.sidebar-collapsed #sidebar-resizer { display: none; }
+body.resizing-sidebar { cursor: col-resize; user-select: none; }
+body.resizing-sidebar #btn-sidebar-toggle { pointer-events: none; }
 
 .side-head {
   display: flex; align-items: center; gap: 7px;

@@ -1148,9 +1148,66 @@ function showSidebarMenu(ev, groupPath) {
   buildSideMenu(ev, items);
 }
 
-// Sidebar collapse. The state is kept in localStorage so the layout survives a
-// reload, and every terminal is refitted because the pane width changed.
+// Sidebar collapse + width. Both are persisted so the layout survives a reload,
+// and every terminal is refitted because the pane width changed.
 const SIDEBAR_KEY = 'nshell.sidebarCollapsed';
+const SIDEBAR_W_KEY = 'nshell.sidebarWidth';
+const SIDEBAR_MIN = 160;
+const SIDEBAR_MAX = 560;
+const SIDEBAR_DEFAULT = 268;
+
+// applySidebarWidth sets the live width. persist=false is used during a drag so
+// localStorage is written once on release rather than on every mousemove.
+function applySidebarWidth(w, opts) {
+  const width = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(w)));
+  document.documentElement.style.setProperty('--sidebar-now', width + 'px');
+  if (!opts || opts.persist !== false) {
+    try { localStorage.setItem(SIDEBAR_W_KEY, String(width)); } catch (e) { /* ignore */ }
+  }
+  return width;
+}
+
+// initSidebarWidth restores the saved width and wires the drag handle.
+function initSidebarWidth() {
+  let saved = 0;
+  try { saved = parseInt(localStorage.getItem(SIDEBAR_W_KEY) || '0', 10) || 0; } catch (e) { /* ignore */ }
+  if (saved >= SIDEBAR_MIN && saved <= SIDEBAR_MAX) applySidebarWidth(saved, { persist: false });
+
+  const strip = $('#sidebar-resizer');
+  if (!strip) return;
+  let dragging = false;
+
+  const onMove = (ev) => {
+    if (!dragging) return;
+    applySidebarWidth(ev.clientX, { persist: false });
+  };
+  const onUp = (ev) => {
+    if (!dragging) return;
+    dragging = false;
+    strip.classList.remove('dragging');
+    document.body.classList.remove('resizing-sidebar');
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+    applySidebarWidth(ev.clientX);
+    refitAllSoon();
+  };
+
+  strip.addEventListener('mousedown', (ev) => {
+    ev.preventDefault();
+    if ($('#app').classList.contains('sidebar-collapsed')) return;
+    dragging = true;
+    strip.classList.add('dragging');
+    document.body.classList.add('resizing-sidebar');
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+
+  // Double-click the strip to reset to the default width.
+  strip.addEventListener('dblclick', () => {
+    applySidebarWidth(SIDEBAR_DEFAULT);
+    refitAllSoon();
+  });
+}
 
 function setSidebarCollapsed(collapsed, opts) {
   const app = $('#app');
@@ -2601,6 +2658,7 @@ function wireEvents() {
   });
 
   // Restore the collapsed state saved by the previous session.
+  initSidebarWidth();
   try {
     if (localStorage.getItem(SIDEBAR_KEY) === '1') {
       setSidebarCollapsed(true, { refit: false });
