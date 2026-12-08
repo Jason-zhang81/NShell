@@ -272,9 +272,13 @@ body.resizing-sidebar #btn-sidebar-toggle { opacity: 0 !important; pointer-event
   display: flex; flex-direction: column;
 }
 .xterm-holder {
-  flex: 1; min-height: 0; height: 100%;
+  flex: 1; min-height: 0; height: 100%; min-width: 0; width: 100%;
 }
-.xterm-holder .xterm { height: 100%; }
+/* Width matters as much as height: xterm sizes its canvas from the screen
+   element, and leaving the width to content made the grid narrower than the
+   pane on some window shapes. .xterm-screen's own size is set by xterm itself,
+   so it must not be forced here. */
+.xterm-holder .xterm { height: 100%; width: 100%; min-width: 0; }
 .pane-empty {
   position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 10px;
@@ -283,8 +287,22 @@ body.resizing-sidebar #btn-sidebar-toggle { opacity: 0 !important; pointer-event
 .pane-empty .big { font-size: 34px; opacity: .25; }
 
 .xterm { height: 100%; }
-.xterm-viewport::-webkit-scrollbar { width: 9px; }
-.xterm-viewport::-webkit-scrollbar-thumb { background: #3a4150; border-radius: 5px; }
+/* xterm's own stylesheet uses overflow-y: scroll, so a scrollbar gutter is
+   always reserved and the grid ends up narrower than the pane (a black strip
+   on the right, worst on narrow windows). A thin custom scrollbar plus
+   scrollbar-gutter: auto reclaims that width; the bar appears only when the
+   buffer actually overflows. */
+.xterm .xterm-viewport {
+  overflow-y: auto;
+  scrollbar-gutter: auto;
+  scrollbar-width: thin;
+}
+.xterm-viewport::-webkit-scrollbar { width: 8px; }
+.xterm-viewport::-webkit-scrollbar-thumb { background: #3a4150; border-radius: 4px; }
+.xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+/* Reserve no gutter: the viewport overlays the canvas area, so xterm measures
+   the full pane width. */
+.xterm .xterm-viewport { overscroll-behavior: contain; }
 
 
 #statusbar {

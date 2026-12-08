@@ -281,23 +281,46 @@ function setActivePane(paneId) {
   }
 }
 
+// proposeSize computes the cols/rows that fill the terminal's box.
+//
+// xterm's own FitAddon subtracts a hardcoded 14px for the overview ruler plus
+// the scrollbar gutter, which leaves a visible black strip on the right (most
+// obvious on narrow windows). Measuring the element ourselves and dividing by
+// the real cell size uses the whole width.
+function proposeSize(tab) {
+  const term = tab && tab.term;
+  if (!term) return null;
+  const el = term.element;
+  if (!el || !el.parentElement) return null;
+  const dims = term._core && term._core._renderService && term._core._renderService.dimensions;
+  const cell = dims && dims.css && dims.css.cell;
+  if (!cell || !cell.width || !cell.height) return null;
+
+  // The parent is .xterm-holder, which is exactly the pane's content box.
+  const cs = getComputedStyle(el);
+  const padX = (parseInt(cs.paddingLeft) || 0) + (parseInt(cs.paddingRight) || 0);
+  const padY = (parseInt(cs.paddingTop) || 0) + (parseInt(cs.paddingBottom) || 0);
+  const w = (el.clientWidth || el.parentElement.clientWidth) - padX;
+  const h = (el.clientHeight || el.parentElement.clientHeight) - padY;
+  if (w <= 0 || h <= 0) return null;
+
+  // Two pixels of slack keep the last column/row from triggering a scrollbar.
+  return {
+    cols: Math.max(2, Math.floor((w - 2) / cell.width)),
+    rows: Math.max(2, Math.floor((h - 2) / cell.height)),
+  };
+}
+
 function refitAll() {
   for (const tab of state.tabs) {
     if (!tab.term || !tab.holder || !tab.holder.offsetParent) continue;
-    try {
-      // proposeDimensions() is the pure calculation; applying it explicitly is
-      // more reliable than fit() alone, which can leave cols/rows stale when
-      // the element was just re-laid-out.
-      if (tab.fit.proposeDimensions) {
-        const d = tab.fit.proposeDimensions();
-        if (d && d.cols > 0 && d.rows > 0 && (d.cols !== tab.term.cols || d.rows !== tab.term.rows)) {
-          tab.term.resize(d.cols, d.rows);
-        }
-      } else {
-        tab.fit.fit();
+    const d = proposeSize(tab);
+    if (d) {
+      if (tab.term.cols !== d.cols || tab.term.rows !== d.rows) {
+        try { tab.term.resize(d.cols, d.rows); } catch (e) { /* ignore */ }
       }
-    } catch (e) {
-      try { tab.fit.fit(); } catch (e2) { /* ignore */ }
+    } else {
+      try { tab.fit.fit(); } catch (e) { /* ignore */ }
     }
     syncSize(tab);
   }
@@ -322,13 +345,13 @@ function refitAllSoon() {
 function forceResize(tab) {
   if (!tab || !tab.term || !tab.holder || !tab.holder.offsetParent) return;
   let cols = tab.term.cols, rows = tab.term.rows;
-  try {
-    const d = tab.fit.proposeDimensions ? tab.fit.proposeDimensions() : null;
-    if (d && d.cols > 0 && d.rows > 0) {
-      cols = d.cols; rows = d.rows;
-      if (tab.term.cols !== cols || tab.term.rows !== rows) tab.term.resize(cols, rows);
+  const d = proposeSize(tab);
+  if (d) {
+    cols = d.cols; rows = d.rows;
+    if (tab.term.cols !== cols || tab.term.rows !== rows) {
+      try { tab.term.resize(cols, rows); } catch (e) { /* keep current size */ }
     }
-  } catch (e) { /* keep current size */ }
+  }
   tab.lastCols = cols;
   tab.lastRows = rows;
   if (tab.ws && tab.ws.readyState === WebSocket.OPEN) {
