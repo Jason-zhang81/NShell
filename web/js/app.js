@@ -315,6 +315,30 @@ function refitAllSoon() {
   setTimeout(refitAll, 400);
 }
 
+// forceResize applies the addon's proposed size and always notifies the
+// backend, even when xterm already reports those numbers. A freshly created
+// PTY starts at the platform default (80x24 on Windows), so the first push
+// must not be suppressed by the "nothing changed" check in syncSize.
+function forceResize(tab) {
+  if (!tab || !tab.term || !tab.holder || !tab.holder.offsetParent) return;
+  let cols = tab.term.cols, rows = tab.term.rows;
+  try {
+    const d = tab.fit.proposeDimensions ? tab.fit.proposeDimensions() : null;
+    if (d && d.cols > 0 && d.rows > 0) {
+      cols = d.cols; rows = d.rows;
+      if (tab.term.cols !== cols || tab.term.rows !== rows) tab.term.resize(cols, rows);
+    }
+  } catch (e) { /* keep current size */ }
+  tab.lastCols = cols;
+  tab.lastRows = rows;
+  if (tab.ws && tab.ws.readyState === WebSocket.OPEN) {
+    tab.ws.send(JSON.stringify({ t: 'resize', cols, rows }));
+  } else {
+    apiSend('POST', '/api/resize', { tabId: tab.id, cols, rows }).catch(() => {});
+  }
+  if (typeof setStatus === 'function') setStatus(tab);
+}
+
 function syncSize(tab) {
   if (!tab.term) return;
   const cols = tab.term.cols, rows = tab.term.rows;
@@ -377,13 +401,14 @@ async function openSession(sessionId, override) {
   const paneHost = pane.termHost;
   if (!paneHost) return;
 
+  const size = estimateTermSize(pane);
   let resp;
   try {
     resp = await apiSend('POST', '/api/connect', {
       sessionId: sessionId || '',
       override: override || null,
-      cols: 120,
-      rows: 32,
+      cols: size.cols,
+      rows: size.rows,
     });
   } catch (e) {
     toast('连接失败：' + e.message, 'err');
@@ -436,11 +461,22 @@ async function openSession(sessionId, override) {
   term.open(holder);
   tab.holder = holder;
   attachWebGL(term);
-  try { fit.fit(); } catch (e) {}
-  // Reveal this tab and hide the others in the same pane.
+  // fit() right after open() measures a box whose height is not settled yet
+  // (the pane is still being revealed), which left the PTY at the initial
+  // 120x32 and made vim show a big empty area below its content. Reveal first,
+  // then measure on the following frames and push the real size downstream.
   syncPane(pane);
   renderTabs();
   if (typeof syncQuickInputMode === 'function') syncQuickInputMode();
+  // The PTY is created at the size we guessed; correct it as soon as the real
+  // element box exists. forceResize sends the size even when the numbers match
+  // what xterm already thinks, which is what makes the backend PTY leave its
+  // 80x24 default.
+  const settle = () => { if (tab.holder && tab.holder.offsetParent) forceResize(tab); };
+  requestAnimationFrame(settle);
+  setTimeout(settle, 100);
+  setTimeout(settle, 350);
+  if (tab.ws) tab.ws.addEventListener('open', () => setTimeout(settle, 60));
 
   // Keystrokes -> backend
   term.onData((data) => {
@@ -1531,9 +1567,10 @@ async function refreshComPorts() {
 async function openLocalShell(shellId) {
   const pane = visiblePane();
   if (!pane.termHost) return;
+  const size = estimateTermSize(pane);
   let resp;
   try {
-    resp = await apiSend('POST', '/api/connect', { shellId, cols: 120, rows: 32 });
+    resp = await apiSend('POST', '/api/connect', { shellId, cols: size.cols, rows: size.rows });
   } catch (e) {
     toast('启动本地终端失败：' + e.message, 'err');
     return;
@@ -1559,11 +1596,22 @@ async function openLocalShell(shellId) {
   term.open(holder);
   tab.holder = holder;
   attachWebGL(term);
-  try { fit.fit(); } catch (e) {}
-  // Reveal this tab and hide the others in the same pane.
+  // fit() right after open() measures a box whose height is not settled yet
+  // (the pane is still being revealed), which left the PTY at the initial
+  // 120x32 and made vim show a big empty area below its content. Reveal first,
+  // then measure on the following frames and push the real size downstream.
   syncPane(pane);
   renderTabs();
   if (typeof syncQuickInputMode === 'function') syncQuickInputMode();
+  // The PTY is created at the size we guessed; correct it as soon as the real
+  // element box exists. forceResize sends the size even when the numbers match
+  // what xterm already thinks, which is what makes the backend PTY leave its
+  // 80x24 default.
+  const settle = () => { if (tab.holder && tab.holder.offsetParent) forceResize(tab); };
+  requestAnimationFrame(settle);
+  setTimeout(settle, 100);
+  setTimeout(settle, 350);
+  if (tab.ws) tab.ws.addEventListener('open', () => setTimeout(settle, 60));
   term.onData((data) => {
     // Never leak keystrokes to the remote while a password is being typed,
     // nor immediately after a password was submitted (the triggering
@@ -2580,7 +2628,7 @@ function wireEvents() {
     });
   }
 
-  window.addEventListener('resize', () => refitAll());
+  window.addEventListener('resize', () => refitAllSoon());
   // Keep the terminal size in sync when the sidebar or dialogs change layout.
   new ResizeObserver(() => refitAllSoon()).observe($('#panes'));
 }
@@ -2594,6 +2642,39 @@ function updateBroadcastLabel() {
 // visiblePane returns the pane a new tab should go into: the active pane when
 // it is actually rendered, otherwise pane-0. Only rendered panes can show a
 // terminal, so this is what keeps new tabs from being created invisible.
+// estimateTermSize guesses the cols/rows the terminal will have, using the
+// pane that is about to receive it. The cell size is measured from a real
+// xterm instance when one is available; otherwise a conservative estimate is
+// used. Sending realistic numbers up front avoids a visible reflow and keeps
+// programs like vim from starting out with the wrong PTY size.
+function estimateTermSize(pane) {
+  const host = (pane && pane.termHost) || $('#panes');
+  const rect = host ? host.getBoundingClientRect() : { width: 0, height: 0 };
+  const w = rect.width || window.innerWidth;
+  const h = rect.height || window.innerHeight;
+
+  // Prefer the real cell metrics from any live terminal (they depend on the
+  // configured font, zoom and DPI).
+  let cellW = 0, cellH = 0;
+  for (const t of state.tabs) {
+    const d = t.term && t.term._core && t.term._core._renderService
+      && t.term._core._renderService.dimensions;
+    if (d && d.css && d.css.cell && d.css.cell.width > 0 && d.css.cell.height > 0) {
+      cellW = d.css.cell.width; cellH = d.css.cell.height;
+      break;
+    }
+  }
+  if (!cellW) {
+    const font = (state.settings || {}).fontSize || 15;
+    cellW = font * 0.6;
+    cellH = font * 1.2;
+  }
+  return {
+    cols: Math.max(20, Math.floor((w - 10) / cellW)),
+    rows: Math.max(5, Math.floor((h - 6) / cellH)),
+  };
+}
+
 function visiblePane() {
   const rendered = state.splitMode ? state.panes.slice(0, 2) : state.panes.slice(0, 1);
   const wanted = state.panes.find((p) => p.id === state.activePane);
