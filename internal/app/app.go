@@ -124,7 +124,7 @@ func New(dataDir string) (*App, error) {
 		promptKind:     map[string]string{},
 		KnownHostsPath: filepath.Join(dataDir, "known_hosts"),
 		LogDir:         filepath.Join(dataDir, "logs"),
-		Version:        "1.0",
+		Version:        "1.1",
 	}
 	return a, nil
 }
