@@ -283,11 +283,36 @@ function setActivePane(paneId) {
 
 function refitAll() {
   for (const tab of state.tabs) {
-    if (tab.term && tab.holder && tab.holder.offsetParent) {
-      try { tab.fit.fit(); } catch (e) {}
-      syncSize(tab);
+    if (!tab.term || !tab.holder || !tab.holder.offsetParent) continue;
+    try {
+      // proposeDimensions() is the pure calculation; applying it explicitly is
+      // more reliable than fit() alone, which can leave cols/rows stale when
+      // the element was just re-laid-out.
+      if (tab.fit.proposeDimensions) {
+        const d = tab.fit.proposeDimensions();
+        if (d && d.cols > 0 && d.rows > 0 && (d.cols !== tab.term.cols || d.rows !== tab.term.rows)) {
+          tab.term.resize(d.cols, d.rows);
+        }
+      } else {
+        tab.fit.fit();
+      }
+    } catch (e) {
+      try { tab.fit.fit(); } catch (e2) { /* ignore */ }
     }
+    syncSize(tab);
   }
+}
+
+// refitAllSoon remeasures after the browser has had a chance to reflow. The
+// ResizeObserver can fire while the parent has its new size but the child that
+// xterm measures still has the old one, so run a few passes and let the last
+// one win. Timers are the reliable primitive here: rAF is throttled when the
+// webview is not visible, which silently skipped refits.
+function refitAllSoon() {
+  refitAll();
+  setTimeout(refitAll, 60);
+  setTimeout(refitAll, 180);
+  setTimeout(refitAll, 400);
 }
 
 function syncSize(tab) {
@@ -1095,10 +1120,18 @@ function setSidebarCollapsed(collapsed, opts) {
   const app = $('#app');
   if (!app) return;
   app.classList.toggle('sidebar-collapsed', !!collapsed);
+  const btn = $('#btn-sidebar-toggle');
+  if (btn) {
+    btn.textContent = collapsed ? '▶' : '◀';
+    btn.title = collapsed ? '展开侧边栏 (Ctrl+B)' : '收起侧边栏 (Ctrl+B)';
+    btn.setAttribute('aria-label', collapsed ? '展开侧边栏' : '收起侧边栏');
+  }
   try { localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0'); } catch (e) { /* ignore */ }
   if (!opts || opts.refit !== false) {
-    // Wait for the width transition so fit() measures the final size.
-    setTimeout(() => refitAll(), 200);
+    // The column width is animated, so the terminal has to be remeasured once
+    // the layout settles. Run a few passes; xterm's fit() reads a child
+    // element that can lag its parent by a frame.
+    refitAllSoon();
   }
 }
 
@@ -2329,7 +2362,6 @@ function wireEvents() {
   $('#btn-refresh').onclick = () => refreshSessions(true);
   $('#btn-import').onclick = openImport;
   $('#btn-sidebar-toggle').onclick = toggleSidebar;
-  $('#btn-sidebar-expand').onclick = toggleSidebar;
   $('#btn-settings').onclick = openSettings;
   $('#btn-keys').onclick = openKeys;
   $('#btn-quick-connect').onclick = () => { $('#qc-host').value = ''; openDialog('dlg-quick'); setTimeout(() => $('#qc-host').focus(), 30); };
@@ -2550,7 +2582,7 @@ function wireEvents() {
 
   window.addEventListener('resize', () => refitAll());
   // Keep the terminal size in sync when the sidebar or dialogs change layout.
-  new ResizeObserver(() => refitAll()).observe($('#panes'));
+  new ResizeObserver(() => refitAllSoon()).observe($('#panes'));
 }
 
 function updateBroadcastLabel() {

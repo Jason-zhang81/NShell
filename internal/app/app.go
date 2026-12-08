@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -144,6 +145,29 @@ func (a *App) StartServer(webFS fs.FS, preferredPort int) error {
 	mux := http.NewServeMux()
 	a.registerRoutes(mux, http.FS(webFS))
 
+	// Cache-busting: the UI is a single page that loads a few local assets.
+	// WebView2 can keep an old app.css/app.js across restarts even with
+	// no-store, which made CSS fixes appear to do nothing. Rewrite the asset
+	// references in index.html to carry a per-process build id so each launch
+	// fetches fresh files.
+	bust := buildID()
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		if path == "" || path == "/" || strings.HasSuffix(path, "/index.html") {
+			raw, err := fs.ReadFile(webFS, "index.html")
+			if err != nil {
+				http.Error(w, "缺少 index.html", 500)
+				return
+			}
+			page := strings.ReplaceAll(string(raw), `"/css/app.css"`, `"/css/app.css?v=`+bust+`"`)
+			page = strings.ReplaceAll(page, `"/js/app.js"`, `"/js/app.js?v=`+bust+`"`)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(page))
+			return
+		}
+		http.FileServer(http.FS(webFS)).ServeHTTP(w, r)
+	}))
+
 	srv := &http.Server{
 		Handler:           securityHeaders(noCache(a.authMiddleware(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -159,6 +183,12 @@ func (a *App) StartServer(webFS fs.FS, preferredPort int) error {
 // URL returns the loopback URL including the auth token.
 func (a *App) URL() string {
 	return "http://" + a.Addr + "/?token=" + a.Token
+}
+
+// buildID returns a value that changes on every process start. It is appended
+// to asset URLs so a restarted binary never serves a stale cached file.
+func buildID() string {
+	return strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
 // tokenEqual compares the supplied token with the real one in constant time so

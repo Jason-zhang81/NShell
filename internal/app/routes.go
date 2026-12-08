@@ -509,8 +509,7 @@ func (a *App) registerRoutes(mux *http.ServeMux, webFS http.FileSystem) {
 		writeJSON(w, 200, map[string]any{"dir": dir, "items": items})
 	})
 
-	// ---- static UI ----
-	mux.Handle("/", http.FileServer(webFS))
+	// ---- static UI is registered by StartServer (it rewrites asset URLs) ----
 
 	// ---- terminal websockets ----
 	a.registerWS(mux)
