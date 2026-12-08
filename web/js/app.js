@@ -1215,9 +1215,11 @@ function setSidebarCollapsed(collapsed, opts) {
   app.classList.toggle('sidebar-collapsed', !!collapsed);
   const btn = $('#btn-sidebar-toggle');
   if (btn) {
-    btn.textContent = collapsed ? '▶' : '◀';
-    btn.title = collapsed ? '展开侧边栏 (Ctrl+B)' : '收起侧边栏 (Ctrl+B)';
-    btn.setAttribute('aria-label', collapsed ? '展开侧边栏' : '收起侧边栏');
+    // The collapse handle lives inside the sidebar and only shows on hover, so
+    // its arrow always points inward; the floating expand handle is separate.
+    btn.textContent = '◀';
+    btn.title = '收起侧边栏 (Ctrl+B)';
+    btn.setAttribute('aria-label', '收起侧边栏');
   }
   try { localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0'); } catch (e) { /* ignore */ }
   if (!opts || opts.refit !== false) {
@@ -2467,6 +2469,7 @@ function wireEvents() {
   $('#btn-refresh').onclick = () => refreshSessions(true);
   $('#btn-import').onclick = openImport;
   $('#btn-sidebar-toggle').onclick = toggleSidebar;
+  $('#btn-sidebar-expand').onclick = toggleSidebar;
   $('#btn-settings').onclick = openSettings;
   $('#btn-keys').onclick = openKeys;
   $('#btn-quick-connect').onclick = () => { $('#qc-host').value = ''; openDialog('dlg-quick'); setTimeout(() => $('#qc-host').focus(), 30); };

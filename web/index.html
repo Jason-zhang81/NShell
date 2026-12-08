@@ -34,11 +34,15 @@
       <button id="btn-keys" class="linkbtn">密钥</button>
       <span id="side-version" class="side-ver">v1.0</span>
     </div>
+    <!-- Collapse handle: inside the sidebar, revealed on hover (see CSS). -->
+    <button id="btn-sidebar-toggle" title="收起侧边栏 (Ctrl+B)" aria-label="收起侧边栏">◀</button>
   </aside>
 
-  <!-- Drag strip on the sidebar's right border, plus the collapse handle. -->
+  <!-- Drag strip on the sidebar's right border. -->
   <div id="sidebar-resizer" title="拖动调整侧边栏宽度"></div>
-  <button id="btn-sidebar-toggle" title="收起侧边栏 (Ctrl+B)" aria-label="收起侧边栏">◀</button>
+
+  <!-- Expand handle, only used while the sidebar is collapsed. -->
+  <button id="btn-sidebar-expand" title="展开侧边栏 (Ctrl+B)" aria-label="展开侧边栏">▶</button>
 
   <!-- ============ main ============ -->
   <main id="main">
