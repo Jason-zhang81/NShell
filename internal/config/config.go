@@ -42,6 +42,11 @@ type Settings struct {
 	// the session (DPAPI-sealed), so the next connection needs no typing.
 	RememberPassword bool `json:"rememberPassword"`
 
+	// OpenShellOnStart launches a local PowerShell tab when the app opens, so
+	// the window is immediately usable. Pointer so an explicit "false" from the
+	// settings panel is distinguishable from an unset value.
+	OpenShellOnStart *bool `json:"openShellOnStart,omitempty"`
+
 	// Import bookkeeping
 	LastXshDir string `json:"lastXshDir"`
 

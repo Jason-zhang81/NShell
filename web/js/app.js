@@ -1840,6 +1840,7 @@ function openSettings() {
   $('#s-logauto').checked = !!s.logAuto;
   $('#s-logts').checked = !!s.logTimestamp;
   $('#s-remember').checked = s.rememberPassword !== false;
+  $('#s-autoshell').checked = s.openShellOnStart !== false;
   $('#s-logdir').value = s.logDir || '';
   hlDraft = JSON.parse(JSON.stringify(s.highlightRules || []));
   qcDraft = JSON.parse(JSON.stringify(s.quickCommands || []));
@@ -1918,6 +1919,7 @@ async function saveSettings() {
     logAuto: $('#s-logauto').checked,
     logTimestamp: $('#s-logts').checked,
     rememberPassword: $('#s-remember').checked,
+    openShellOnStart: $('#s-autoshell').checked,
     logDir: $('#s-logdir').value.trim(),
     highlightRules: hlDraft,
     quickCommands: qcDraft,
@@ -3040,8 +3042,27 @@ async function boot() {
     await reloadSessions();
     renderPanes();
     await refreshComPorts();
+    await maybeOpenStartupShell();
   } catch (e) {
     toast('初始化失败：' + e.message, 'err');
+  }
+}
+
+// maybeOpenStartupShell opens a local PowerShell tab on launch, so the window
+// is usable immediately instead of showing an empty pane. Skipped when the
+// user turned it off, or when a session was already opened by some other path.
+async function maybeOpenStartupShell() {
+  if (state.settings && state.settings.openShellOnStart === false) return;
+  if (state.tabs.length > 0) return;
+  // Prefer Windows PowerShell, then PowerShell 7, then cmd.
+  const want = ['powershell', 'pwsh', 'cmd'];
+  const available = (state.shells || []).map((s) => s.id);
+  const pick = want.find((id) => available.includes(id));
+  if (!pick) return;
+  try {
+    await openLocalShell(pick);
+  } catch (e) {
+    // A missing shell must not break startup; the pane simply stays empty.
   }
 }
 
