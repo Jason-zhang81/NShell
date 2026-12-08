@@ -891,6 +891,12 @@ function renderTree() {
           kids.classList.toggle('collapsed');
           row.querySelector('.chev').textContent = kids.classList.contains('collapsed') ? '▸' : '▾';
         };
+        // Virtual folders (最近使用) have no real path, so no group actions.
+        row.oncontextmenu = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          showSidebarMenu(ev, isVirtual ? '' : child.path);
+        };
       } else {
         const s = child.session;
         // A session counts as "recent" when it was used in the last day.
@@ -975,7 +981,7 @@ function showSessionMenu(ev, s) {
     openSessionEditor(cp);
   });
   add('删除', async () => {
-    if (!confirm(`删除会话「${s.name}」？`)) return;
+    if (!await confirmText('删除会话', `删除会话「${s.name}」？`, '删除')) return;
     try { await apiSend('DELETE', '/api/sessions/' + s.id); } catch (e) { toast(e.message, 'err'); return; }
     await reloadSessions();
     toast('已删除', 'ok');
@@ -994,6 +1000,229 @@ function showSessionMenu(ev, s) {
 
 function closeContextMenu() {
   document.querySelectorAll('.ctx-menu').forEach((n) => n.remove());
+}
+
+// buildSideMenu renders a desktop-style menu (icon + label + shortcut hint),
+// which is what the sidebar uses. items may contain a 'sep' marker.
+function buildSideMenu(ev, items) {
+  closeContextMenu();
+  const m = el('div', 'ctx-menu side-menu');
+  Object.assign(m.style, {
+    position: 'fixed', zIndex: 400,
+    background: 'var(--bg-elev)', border: '1px solid var(--border)',
+    borderRadius: '7px', boxShadow: '0 10px 30px rgba(0,0,0,.55)',
+  });
+  for (const it of items) {
+    if (it.sep) { m.appendChild(el('div', 'sep')); continue; }
+    const row = el('div', 'mi' + (it.danger ? ' danger' : '') + (it.disabled ? ' disabled' : ''));
+    row.appendChild(el('span', 'mi-ico', it.icon || ''));
+    row.appendChild(el('span', 'mi-label', it.label));
+    if (it.key) row.appendChild(el('span', 'mi-key', it.key));
+    if (!it.disabled) {
+      row.onclick = () => { closeContextMenu(); it.run && it.run(); };
+    }
+    row.onmousedown = (e) => e.stopPropagation();
+    m.appendChild(row);
+  }
+  document.body.appendChild(m);
+
+  // Keep the menu inside the viewport.
+  const r = m.getBoundingClientRect();
+  let x = ev.clientX, y = ev.clientY;
+  if (x + r.width > window.innerWidth - 6) x = Math.max(6, window.innerWidth - r.width - 6);
+  if (y + r.height > window.innerHeight - 6) y = Math.max(6, window.innerHeight - r.height - 6);
+  m.style.left = x + 'px';
+  m.style.top = y + 'px';
+
+  // Close on any outside press.
+  setTimeout(() => {
+    document.addEventListener('mousedown', function onDown(e) {
+      if (e.target.closest('.ctx-menu')) return;
+      document.removeEventListener('mousedown', onDown);
+      closeContextMenu();
+    });
+  }, 0);
+  return m;
+}
+
+// refreshSessions is what the toolbar refresh button and F5 call.
+async function refreshSessions(showToast) {
+  const btn = $('#btn-refresh');
+  if (btn) {
+    btn.classList.add('spin');
+    setTimeout(() => btn.classList.remove('spin'), 620);
+  }
+  try {
+    await reloadSessions();
+    if (showToast) toast('会话列表已刷新', 'ok');
+  } catch (e) {
+    toast('刷新失败：' + e.message, 'err');
+  }
+}
+
+// showSidebarMenu is the menu for empty space (or the tree background).
+function showSidebarMenu(ev, groupPath) {
+  const items = [
+    { icon: '⟳', label: '刷新列表', key: 'F5', run: () => refreshSessions(true) },
+  ];
+  if (groupPath) {
+    items.push(
+      { icon: '＋', label: '在此分组新建会话', run: () => openSessionEditor({ group: groupPath }) },
+      { icon: '✎', label: '重命名分组', run: () => renameGroup(groupPath) },
+      { icon: '🗑', label: '删除分组', danger: true, run: () => deleteGroup(groupPath) },
+      { sep: true },
+    );
+  }
+  items.push(
+    { icon: '＋', label: '新建会话', key: 'Ctrl+N', run: () => openSessionEditor(null) },
+    { icon: '⬇', label: '导入 Xshell 会话', run: () => openImport() },
+    { sep: true },
+    { icon: '⌨', label: '快速连接', run: () => { $('#qc-host').value = ''; openDialog('dlg-quick'); setTimeout(() => $('#qc-host').focus(), 30); } },
+    { icon: '▸', label: '本地终端', run: () => openLocalShell('powershell') },
+    { sep: true },
+    { icon: '⚙', label: '设置', run: () => openSettings() },
+    { icon: '🔑', label: '密钥管理', run: () => openKeys() },
+  );
+  buildSideMenu(ev, items);
+}
+
+// promptText shows a small input dialog and resolves with the entered text,
+// or null when cancelled. window.prompt() is unreliable inside WebView2, so
+// this is used instead of it for in-app input.
+function promptText(title, label, initial) {
+  return new Promise((resolve) => {
+    const t = $('#prompt-title');
+    const body = $('#prompt-body');
+    const foot = $('#prompt-foot');
+    t.textContent = title;
+    body.innerHTML = '';
+    foot.innerHTML = '';
+
+    const lab = el('div', 'prompt-q');
+    lab.appendChild(el('label', '', label));
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = initial || '';
+    lab.appendChild(inp);
+    body.appendChild(lab);
+
+    let done = false;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      closeDialog('dlg-prompt');
+      resolve(val);
+    };
+    const ok = el('button', 'primary', '确定');
+    const cancel = el('button', '', '取消');
+    ok.onclick = () => finish(inp.value);
+    cancel.onclick = () => finish(null);
+    foot.append(cancel, ok);
+
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(inp.value); }
+      if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+    });
+
+    openDialog('dlg-prompt');
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+  });
+}
+
+// confirmText shows a yes/no dialog and resolves to true/false. Same reason
+// as promptText: window.confirm() can be suppressed inside WebView2.
+function confirmText(title, message, okLabel) {
+  return new Promise((resolve) => {
+    const t = $('#prompt-title');
+    const body = $('#prompt-body');
+    const foot = $('#prompt-foot');
+    t.textContent = title;
+    body.innerHTML = '';
+    foot.innerHTML = '';
+
+    const box = el('div', 'prompt-warn', message);
+    box.style.whiteSpace = 'pre-wrap';
+    body.appendChild(box);
+
+    let done = false;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      closeDialog('dlg-prompt');
+      resolve(val);
+    };
+    const cancel = el('button', '', '取消');
+    const ok = el('button', 'primary', okLabel || '确定');
+    cancel.onclick = () => finish(false);
+    ok.onclick = () => finish(true);
+    foot.append(cancel, ok);
+    openDialog('dlg-prompt');
+    setTimeout(() => ok.focus(), 30);
+  });
+}
+
+// renameGroup renames a folder by rewriting the group of every session in it
+// (and in its subfolders), since groups exist only as session attributes.
+async function renameGroup(oldPath) {
+  const next = await promptText('重命名分组', '新的分组名称：', oldPath);
+  if (next == null) return;
+  const name = next.trim().replace(/^\/+|\/+$/g, '');
+  if (!name || name === oldPath) return;
+
+  const affected = state.sessions.filter((s) => {
+    const g = s.group || '';
+    return g === oldPath || g.startsWith(oldPath + '/');
+  });
+  if (!affected.length) { toast('该分组下没有会话', 'err'); return; }
+
+  let ok = 0;
+  for (const s of affected) {
+    const suffix = (s.group || '').slice(oldPath.length);
+    try {
+      const full = await apiGet('/api/sessions/' + s.id);
+      full.group = name + suffix;
+      await apiSend('PUT', '/api/sessions/' + s.id, full);
+      ok++;
+    } catch (e) {
+      toast(`重命名 ${s.name} 失败：${e.message}`, 'err');
+      break;
+    }
+  }
+  await reloadSessions();
+  if (ok === affected.length) toast(`分组已重命名（${ok} 个会话）`, 'ok');
+}
+
+// deleteGroup moves every session in the folder away instead of destroying
+// them: the folder disappears when it has no sessions left.
+async function deleteGroup(groupPath) {
+  const affected = state.sessions.filter((s) => {
+    const g = s.group || '';
+    return g === groupPath || g.startsWith(groupPath + '/');
+  });
+  if (!affected.length) { toast('该分组下没有会话', 'err'); return; }
+  const where = '疑似失效';
+  const okGo = await confirmText(
+    '删除分组',
+    `删除分组「${groupPath}」？\n\n组内 ${affected.length} 个会话会移到「${where}」分组，不会被删除。`,
+    '删除分组',
+  );
+  if (!okGo) return;
+
+  let ok = 0;
+  for (const s of affected) {
+    try {
+      const full = await apiGet('/api/sessions/' + s.id);
+      full.description = `[原分组: ${s.group || '根'}] 分组被删除时移入`;
+      full.group = where;
+      await apiSend('PUT', '/api/sessions/' + s.id, full);
+      ok++;
+    } catch (e) {
+      toast(`移动 ${s.name} 失败：${e.message}`, 'err');
+      break;
+    }
+  }
+  await reloadSessions();
+  toast(ok === affected.length ? `分组已删除，${ok} 个会话已移到「${where}」` : '部分会话未能移动', ok === affected.length ? 'ok' : 'err');
 }
 
 async function reloadSessions() {
@@ -2076,6 +2305,7 @@ function openFindDialog(tab, selection) {
 
 function wireEvents() {
   $('#btn-new').onclick = () => openSessionEditor(null);
+  $('#btn-refresh').onclick = () => refreshSessions(true);
   $('#btn-import').onclick = openImport;
   $('#btn-settings').onclick = openSettings;
   $('#btn-keys').onclick = openKeys;
@@ -2263,6 +2493,27 @@ function wireEvents() {
     }
     if (e.key === 't' && e.shiftKey) { e.preventDefault(); openSessionEditor(null); }
   });
+
+  // F5 refreshes the session list (like a desktop app), unless a dialog is
+  // open or a secret prompt owns the keyboard.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'F5') return;
+    if (hasInlineSecret()) return;
+    if (document.querySelector('.dialog:not(.hidden)')) return;
+    e.preventDefault();
+    refreshSessions(true);
+  });
+
+  // Right-click on empty sidebar space (or the tree background) opens the
+  // app menu. Rows install their own handler and stop propagation.
+  for (const host of [$('#sidebar'), $('#tree')]) {
+    if (!host) continue;
+    host.addEventListener('contextmenu', (ev) => {
+      if (ev.target.closest('.node')) return;
+      ev.preventDefault();
+      showSidebarMenu(ev, '');
+    });
+  }
 
   window.addEventListener('resize', () => refitAll());
   // Keep the terminal size in sync when the sidebar or dialogs change layout.

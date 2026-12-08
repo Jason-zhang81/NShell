@@ -45,12 +45,39 @@ html, body {
   width: 20px; height: 20px; border-radius: 5px;
   image-rendering: -webkit-optimize-contrast;
 }
-.side-actions { display: flex; gap: 6px; }
+.side-actions { display: flex; gap: 6px; align-items: center; }
 .side-actions button {
   background: var(--bg-elev); color: var(--text); border: 1px solid var(--border);
   border-radius: 5px; padding: 3px 9px; cursor: pointer; font-size: 12px;
 }
 .side-actions button:hover { background: var(--bg-hover); }
+/* Icon-only button (refresh). Keeps the same height as the text buttons. */
+.side-actions .icon-btn {
+  padding: 3px 6px; line-height: 1; font-size: 14px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.side-actions .icon-btn.spin { animation: spin-once .6s linear; }
+@keyframes spin-once { from { transform: rotate(0) } to { transform: rotate(360deg) } }
+
+/* Sidebar context menu: icon + label + shortcut, like a desktop app menu. */
+.ctx-menu.side-menu { min-width: 208px; padding: 5px; font-size: 12.5px; }
+.ctx-menu.side-menu .mi {
+  display: flex; align-items: center; gap: 9px;
+  padding: 6px 9px; border-radius: 5px; cursor: pointer; color: var(--text);
+  white-space: nowrap;
+}
+.ctx-menu.side-menu .mi:hover { background: var(--bg-hover); }
+.ctx-menu.side-menu .mi.danger:hover { background: rgba(229,72,77,.16); color: #ff9b9e; }
+.ctx-menu.side-menu .mi .mi-ico {
+  width: 15px; flex: none; text-align: center; opacity: .85; font-size: 13px;
+}
+.ctx-menu.side-menu .mi .mi-label { flex: 1; }
+.ctx-menu.side-menu .mi .mi-key {
+  flex: none; font-size: 11px; color: var(--text-dim); opacity: .8;
+  font-variant-numeric: tabular-nums;
+}
+.ctx-menu.side-menu .mi.disabled { opacity: .4; pointer-events: none; }
+.ctx-menu.side-menu .sep { height: 1px; background: #3d4452; margin: 5px 6px; }
 
 .search-wrap { padding: 8px 12px; }
 #search {
@@ -362,6 +389,15 @@ html, body {
 /* prompt dialog fields */
 .prompt-q { margin-bottom: 10px; }
 .prompt-q label { margin: 0; }
+/* Inputs inside a prompt must follow the dark theme; the browser default is
+   a white box, which looked out of place in the rename dialog. */
+.prompt-q input {
+  width: 100%; box-sizing: border-box; margin-top: 5px;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 5px;
+  padding: 6px 8px; font-size: 12.5px; outline: none;
+}
+.prompt-q input:focus { border-color: var(--accent-dim); }
 .prompt-hostkey {
   background: var(--bg); border: 1px solid var(--warn); border-radius: 6px;
   padding: 10px; font-family: Consolas, monospace; font-size: 12px;
