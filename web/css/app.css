@@ -31,15 +31,56 @@ html, body {
   width: var(--sidebar-w); flex: 0 0 var(--sidebar-w);
   background: var(--bg-alt); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0;
+  overflow: hidden;
+  transition: width .16s ease, flex-basis .16s ease;
+}
+/* Collapsed: the column collapses to zero width, so the terminal gets the
+   whole window. The expand handle floats over the main area. */
+#app.sidebar-collapsed #sidebar {
+  width: 0; flex-basis: 0; border-right-color: transparent;
+}
+#app.sidebar-collapsed #sidebar > * { visibility: hidden; }
+
+/* Collapse arrow in the header. */
+#btn-sidebar-toggle {
+  flex: none; width: 24px; height: 24px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--text-dim);
+  border: 1px solid transparent; border-radius: 5px;
+  cursor: pointer; font-size: 16px; line-height: 1;
+}
+#btn-sidebar-toggle:hover {
+  background: var(--bg-hover); color: var(--text); border-color: var(--border);
 }
 
+/* Floating expand handle, only visible while collapsed. Sits at the top-left
+   so it never covers the middle of the terminal. */
+#btn-sidebar-expand {
+  display: none;
+  position: fixed; left: 0; top: 6px;
+  z-index: 60; width: 22px; height: 30px; padding: 0;
+  align-items: center; justify-content: center;
+  background: var(--bg-elev); color: var(--text-dim);
+  border: 1px solid var(--border); border-left: none;
+  border-radius: 0 6px 6px 0; cursor: pointer;
+  font-size: 15px; line-height: 1;
+  box-shadow: 1px 0 6px rgba(0,0,0,.4);
+}
+#app.sidebar-collapsed #btn-sidebar-expand { display: inline-flex; }
+#btn-sidebar-expand:hover {
+  background: var(--accent-dim); color: #fff; width: 26px;
+}
+/* Leave room for the handle so the tab bar's left edge stays clickable. */
+#app.sidebar-collapsed #tabbar { padding-left: 30px; }
+
 .side-head {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center; gap: 7px;
   padding: 10px 12px; border-bottom: 1px solid var(--border);
 }
 .brand {
   font-weight: 700; letter-spacing: .3px; font-size: 14px;
   display: flex; align-items: center; gap: 7px;
+  margin-right: auto; min-width: 0;
 }
 .brand-icon {
   width: 20px; height: 20px; border-radius: 5px;

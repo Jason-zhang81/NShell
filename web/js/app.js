@@ -1064,6 +1064,7 @@ async function refreshSessions(showToast) {
 function showSidebarMenu(ev, groupPath) {
   const items = [
     { icon: '⟳', label: '刷新列表', key: 'F5', run: () => refreshSessions(true) },
+    { icon: '‹', label: '收起侧边栏', key: 'Ctrl+B', run: () => setSidebarCollapsed(true) },
   ];
   if (groupPath) {
     items.push(
@@ -1084,6 +1085,26 @@ function showSidebarMenu(ev, groupPath) {
     { icon: '🔑', label: '密钥管理', run: () => openKeys() },
   );
   buildSideMenu(ev, items);
+}
+
+// Sidebar collapse. The state is kept in localStorage so the layout survives a
+// reload, and every terminal is refitted because the pane width changed.
+const SIDEBAR_KEY = 'nshell.sidebarCollapsed';
+
+function setSidebarCollapsed(collapsed, opts) {
+  const app = $('#app');
+  if (!app) return;
+  app.classList.toggle('sidebar-collapsed', !!collapsed);
+  try { localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0'); } catch (e) { /* ignore */ }
+  if (!opts || opts.refit !== false) {
+    // Wait for the width transition so fit() measures the final size.
+    setTimeout(() => refitAll(), 200);
+  }
+}
+
+function toggleSidebar() {
+  const app = $('#app');
+  setSidebarCollapsed(!app.classList.contains('sidebar-collapsed'));
 }
 
 // promptText shows a small input dialog and resolves with the entered text,
@@ -2307,6 +2328,8 @@ function wireEvents() {
   $('#btn-new').onclick = () => openSessionEditor(null);
   $('#btn-refresh').onclick = () => refreshSessions(true);
   $('#btn-import').onclick = openImport;
+  $('#btn-sidebar-toggle').onclick = toggleSidebar;
+  $('#btn-sidebar-expand').onclick = toggleSidebar;
   $('#btn-settings').onclick = openSettings;
   $('#btn-keys').onclick = openKeys;
   $('#btn-quick-connect').onclick = () => { $('#qc-host').value = ''; openDialog('dlg-quick'); setTimeout(() => $('#qc-host').focus(), 30); };
@@ -2492,7 +2515,17 @@ function wireEvents() {
       if (state.activeTab) closeTab(state.activeTab);
     }
     if (e.key === 't' && e.shiftKey) { e.preventDefault(); openSessionEditor(null); }
+    // Ctrl+B toggles the sidebar, matching the shortcut users expect from
+    // editors and the reference UI.
+    if (e.key === 'b' && !e.shiftKey) { e.preventDefault(); toggleSidebar(); }
   });
+
+  // Restore the collapsed state saved by the previous session.
+  try {
+    if (localStorage.getItem(SIDEBAR_KEY) === '1') {
+      setSidebarCollapsed(true, { refit: false });
+    }
+  } catch (e) { /* ignore */ }
 
   // F5 refreshes the session list (like a desktop app), unless a dialog is
   // open or a secret prompt owns the keyboard.
