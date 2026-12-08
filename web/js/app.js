@@ -1545,6 +1545,10 @@ function esc(s) {
 
 async function saveSession() {
   const protocol = $('#f-protocol').value;
+  const authType = $('#f-authtype').value;
+  // Only keep the key material for key auth. Saving a stale KeyPath on a
+  // password session used to make the backend try that key and fail.
+  const useKey = authType === 'key';
   const payload = {
     name: $('#f-name').value.trim(),
     group: $('#f-group').value.trim(),
@@ -1553,10 +1557,10 @@ async function saveSession() {
     port: parseInt($('#f-port').value, 10) || 0,
     username: $('#f-user').value.trim(),
     description: $('#f-desc').value.trim(),
-    authType: $('#f-authtype').value,
+    authType,
     password: $('#f-password').value,
-    keyPath: $('#f-keypath').value.trim(),
-    passphrase: $('#f-passphrase').value,
+    keyPath: useKey ? $('#f-keypath').value.trim() : '',
+    passphrase: useKey ? $('#f-passphrase').value : '',
     terminalType: $('#f-termtype').value,
     keepAliveSec: parseInt($('#f-keepalive').value, 10) || 0,
     forwards: protocol === 'ssh' ? collectForwards() : [],

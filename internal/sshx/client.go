@@ -191,8 +191,12 @@ func RemoveKnownHost(path, addr string) error {
 func authMethods(ctx context.Context, s *session.Session, ap AuthProvider) ([]ssh.AuthMethod, error) {
 	var methods []ssh.AuthMethod
 
-	// Public key first when configured, mirroring common CLI behaviour.
-	if s.AuthType == session.AuthKey || s.KeyPath != "" {
+	// Public key is used only when the session is actually configured for key
+	// auth. A leftover KeyPath from an imported .xsh must not override an
+	// explicit switch to password auth, which used to make "password" sessions
+	// fail with "解析私钥失败 ... no key found".
+	useKey := s.AuthType == session.AuthKey && strings.TrimSpace(s.KeyPath) != ""
+	if useKey {
 		keyPath := strings.TrimSpace(s.KeyPath)
 		if keyPath != "" {
 			keyPath = expandHome(keyPath)

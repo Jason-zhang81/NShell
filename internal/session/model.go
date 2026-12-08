@@ -110,6 +110,13 @@ func (s *Session) Normalize() {
 	if s.AuthType == "" {
 		s.AuthType = AuthPassword
 	}
+	// Key material only applies to key auth. Imported .xsh sessions carry a
+	// KeyPath even when the user later switches to password, and a stale path
+	// makes the SSH layer try (and fail) to parse that key.
+	if s.AuthType != AuthKey {
+		s.KeyPath = ""
+		s.Passphrase = ""
+	}
 	if s.TerminalType == "" {
 		s.TerminalType = "xterm-256color"
 	}
