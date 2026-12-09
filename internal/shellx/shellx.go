@@ -58,7 +58,9 @@ func Start(exe string, args []string, cols, rows int) (*ConPTY, error) {
 	if err != nil {
 		return nil, fmt.Errorf("创建伪终端失败: %w（需要 Windows 10 1809 及以上）", err)
 	}
-	if err := p.Resize(cols, rows); err != nil {
+	// Reversed on purpose: go-pty v0.2.0 swaps width and height internally.
+	// See the comment on ConPTY.Resize.
+	if err := p.Resize(rows, cols); err != nil {
 		p.Close()
 		return nil, fmt.Errorf("设置终端大小失败: %w", err)
 	}
@@ -79,11 +81,17 @@ func (c *ConPTY) Read(p []byte) (int, error) { return c.pty.Read(p) }
 func (c *ConPTY) Write(p []byte) (int, error) { return c.pty.Write(p) }
 
 // Resize changes the pseudo terminal dimensions.
+//
+// go-pty v0.2.0's ConPTY implementation swaps the axes (it passes
+// Coord{X: height, Y: width} to ResizePseudoConsole, where X is the column
+// count). Calling its Resize(cols, rows) therefore gave the shell a 32-column
+// by 121-row window, which made every long line wrap early. Passing the
+// arguments in the reversed order compensates for that bug.
 func (c *ConPTY) Resize(cols, rows int) error {
 	if cols <= 0 || rows <= 0 {
 		return nil
 	}
-	return c.pty.Resize(cols, rows)
+	return c.pty.Resize(rows, cols)
 }
 
 // Close terminates the shell and releases the terminal.
